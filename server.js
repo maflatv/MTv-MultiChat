@@ -11,8 +11,11 @@ const { YouTube } = require('./lib/conectores/youtube.js');
 const { Conector } = require('./lib/conectores/base.js');
 const kick = require('./lib/conectores/kick.js');
 const twitchCuenta = require('./lib/conectores/twitch-cuenta.js');
-const { mensajePrueba, PruebaAuto } = require('./lib/prueba.js');
+const moderacion = require('./lib/moderacion.js');
+const { mensajePrueba, pruebaTiktok, PruebaAuto } = require('./lib/prueba.js');
 const { Medios } = require('./lib/medios.js');
+const { Sesion } = require('./lib/sesion.js');
+const { RegalosTikTok } = require('./lib/regalos-tiktok.js');
 const { fraseParaLeer } = require('./lib/voz.js');
 const { VERSION } = require('./lib/runtime.js');
 const I18N = require('./app/i18n.js');
@@ -40,6 +43,22 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
   const estadoConexiones = () => Object.values(conectores).map(c => c.estado);
 
   bus.on('evento', difundir);
+
+  // Estadísticas del directo para los paneles de OBS (/panel). Los cambios se agrupan: como mucho 2 avisos por segundo.
+  const sesion = new Sesion({ archivo: path.join(datos, 'sesion.json') });
+  const regalosTiktok = new RegalosTikTok({ archivo: path.join(datos, 'regalos-tiktok.json') });
+  const nombrarRegalo = (id, original) => regalosTiktok.nombre(id, original, idioma());
+  const fotoSesion = () => ({ ...sesion.snapshot({ meta: config.datos.panel.meta, conexiones: estadoConexiones(), top: config.datos.panel.top }), usdPorDiamante: config.datos.panel.usdPorDiamante });
+  let avisoSesion = null;
+  const avisarSesion = () => {
+    if (avisoSesion) return;
+    avisoSesion = setTimeout(() => { avisoSesion = null; difundir({ ev: 'sesion', sesion: fotoSesion() }); }, 500);
+    avisoSesion.unref?.();
+  };
+  bus.on('evento', e => { if (e.ev === 'mensaje' ? sesion.registrar(e.m) : e.ev === 'social' && sesion.social(e)) avisarSesion(); });
+  bus.on('conexion', () => { if (sesion.muestrear(estadoConexiones())) avisarSesion(); });
+  const muestreo = setInterval(() => { if (sesion.muestrear(estadoConexiones())) avisarSesion(); }, 10_000);
+  muestreo.unref?.();
 
   // Lectura en voz alta: la hace una sola página (si no, se oiría dos veces). Se prefiere la ventana de la app
   // de escritorio; si no está, el dock abierto hace más tiempo (navegador o panel de OBS).
@@ -73,10 +92,15 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     guardarSesion: sesion => config.cambiar({ cuentas: { twitch: { sesion } } }),
     clientId: twitchClientId,
   };
+  const ctxYouTube = {
+    sesion: () => config.datos.cuentas.youtube.sesion,
+    guardarSesion: sesion => config.cambiar({ cuentas: { youtube: { sesion } } }),
+    credenciales: () => ({ clientId: config.datos.cuentas.youtube.clientId, clientSecret: config.datos.cuentas.youtube.clientSecret }),
+  };
   const CONECTORES = {
     twitch: cuenta => new Twitch(bus, cuenta, ctxTwitch),
-    youtube: cuenta => new YouTube(bus, cuenta),
-    tiktok: cuenta => new (extras.TikTokVentana || soloEscritorio('tiktok'))(bus, cuenta),
+    youtube: cuenta => new YouTube(bus, cuenta, ctxYouTube),
+    tiktok: cuenta => new (extras.TikTokVentana || soloEscritorio('tiktok'))(bus, cuenta, { regalos: regalosTiktok, idioma }),
     kick: cuenta => (cuenta.modo === 'ventana'
       ? new (extras.KickVentana || soloEscritorio('kick'))(bus, cuenta)
       : new kick.KickOficial(bus, { ...cuenta, puente: cuenta.puente || kick.PUENTE_POR_DEFECTO }, ctxKick)),
@@ -127,6 +151,7 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
       if (cuerpo.cuentas) aplicarCuentas();
       if (cuerpo.overlay) difundir({ ev: 'overlay', overlay: config.datos.overlay });
       if (cuerpo.alertas) difundir({ ev: 'alertas', alertas: config.datos.alertas });
+      if (cuerpo.alertasTiktok) difundir({ ev: 'alertasTiktok', alertasTiktok: config.datos.alertasTiktok });
       if (cuerpo.overlay || cuerpo.alertas || cuerpo.filtro) difundirPerfiles();
       if (cuerpo.voz) difundir({ ev: 'voz', voz: config.datos.voz });
       if (cuerpo.dock) extras.ajustarVentana?.(config.datos.dock);
@@ -157,6 +182,13 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
       extras.abrirLoginTikTok();
       return { ok: true };
     },
+    // Herramienta temporal: abre tu directo de TikTok con tu sesión y anota las llamadas de red al moderar.
+    async 'tiktok-descubrir'() {
+      if (!extras.descubrirTikTok) throw new Error('Solo en la app de escritorio');
+      const canal = config.datos.cuentas.tiktok.canal;
+      if (!canal) throw new Error('Escribe antes tu usuario de TikTok');
+      return { archivo: extras.descubrirTikTok(canal) };
+    },
     // Inicio de sesión en Twitch por código: devuelve el código para mostrarlo y espera la confirmación aparte.
     async 'twitch-login'() {
       const clientId = twitchClientId();
@@ -186,15 +218,76 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
       difundir({ ev: 'cuentas' });
       return config.publica();
     },
+    // Inicio de sesión de Google (solo para moderar el chat de YouTube), por código como el de Twitch.
+    async 'youtube-login'() {
+      const cred = ctxYouTube.credenciales();
+      if (!cred.clientId) throw new Error('Falta el ID de cliente de Google');
+      const codigo = await moderacion.youtubePedirCodigo(cred.clientId);
+      const intento = {};
+      loginYouTube = intento;
+      moderacion.youtubeEsperar(cred, codigo, { cancelado: () => loginYouTube !== intento }).then(sesion => {
+        config.cambiar({ cuentas: { youtube: { sesion } } });
+      }).catch(e => { if (loginYouTube === intento) difundir({ ev: 'aviso', texto: `YouTube: ${e.message}` }); }).finally(() => {
+        if (loginYouTube === intento) loginYouTube = null;
+        difundir({ ev: 'cuentas' });
+      });
+      return { codigo: codigo.user_code, url: codigo.verification_url || 'https://www.google.com/device', caduca: Number(codigo.expires_in || 1800) };
+    },
+    async 'youtube-cancelar'() { loginYouTube = null; return { ok: true }; },
+    async 'youtube-salir'() {
+      config.cambiar({ cuentas: { youtube: { sesion: null, usuario: '' } } });
+      difundir({ ev: 'cuentas' });
+      return config.publica();
+    },
+    // Moderar un mensaje del dock: borrar, expulsar un rato o banear. Se hace con la cuenta de esa plataforma.
+    async moderar({ accion, m, segundos }) {
+      if (!moderacion.ACCIONES.includes(accion)) throw new Error('Acción desconocida');
+      if (!m?.plataforma || !m.id) throw new Error('Mensaje no válido');
+      if (accion !== 'borrar' && !m.autor?.id) throw new Error('Este mensaje no dice quién lo escribió');
+      const conector = conectores[m.plataforma];
+      if (!conector?.moderar) throw new Error(`No se puede moderar ${m.plataforma} desde aquí`);
+      const s = accion === 'expulsar' ? Math.min(Math.max(Math.round(Number(segundos) || 600), 1), 1209600) : 0;
+      await conector.moderar({ accion, m, segundos: s });
+      // El mensaje o el autor desaparecen también del dock y del overlay sin esperar a que la plataforma avise.
+      if (accion === 'borrar') bus.borrar({ ids: [m.id] });
+      else bus.borrar({ plataforma: m.plataforma, autorId: m.autor.id });
+      return { ok: true };
+    },
     async 'kick-salir'() {
       config.cambiar({ cuentas: { kick: { sesion: null, usuario: '', activa: false } } });
       aplicarCuentas();
       difundir({ ev: 'cuentas' });
       return config.publica();
     },
+    // Paneles de OBS: empezar un directo nuevo (a cero) y configurar la meta.
+    async 'sesion-reiniciar'() { sesion.reiniciar(); difundir({ ev: 'sesion', sesion: fotoSesion() }); return { ok: true }; },
+    async 'panel-config'({ meta, top, usdPorDiamante }) {
+      const cambios = {};
+      if (meta && typeof meta === 'object') {
+        const tipos = ['seguidores', 'monedas', 'usd', 'subs', 'espectadores'];
+        cambios.meta = {
+          activa: !!meta.activa,
+          tipo: tipos.includes(meta.tipo) ? meta.tipo : 'seguidores',
+          objetivo: Math.max(1, Math.min(1e9, Number(meta.objetivo) || 1)),
+          base: Math.max(0, Math.min(1e9, Number(meta.base) || 0)),
+          titulo: String(meta.titulo || '').slice(0, 60),
+        };
+      }
+      if (top != null) cambios.top = Math.max(3, Math.min(20, Math.round(Number(top)) || 10));
+      if (usdPorDiamante != null) cambios.usdPorDiamante = Math.max(0, Math.min(0.05, Number(usdPorDiamante) || 0));
+      config.cambiar({ panel: cambios });
+      difundir({ ev: 'sesion', sesion: fotoSesion() });
+      return config.datos.panel;
+    },
     async destacar({ id }) { bus.destacar(id || null); return { ok: true }; },
     async ocultar({ id }) { bus.borrar({ ids: [id] }); return { ok: true }; },
-    async prueba({ tipo }) { bus.mensaje(mensajePrueba(tipo, idioma())); return { ok: true }; },
+    async prueba({ tipo }) {
+      const t = pruebaTiktok(String(tipo || ''), idioma(), nombrarRegalo);
+      if (t?.social) { bus.social(t.social); return { ok: true }; }
+      if (t) { bus.mensaje(t.mensaje); return { ok: true }; }
+      bus.mensaje(mensajePrueba(tipo, idioma()));
+      return { ok: true };
+    },
     // Envío automático: mensajes cada X s y eventos cada Y s (0 = sin eventos). No se guarda: es solo para probar.
     async 'prueba-auto'({ activo, mensajes, eventos }) {
       pruebaAuto.configurar({ activo: !!activo, mensajes: Number(mensajes), eventos: Number(eventos) });
@@ -208,6 +301,7 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
   // La app genera el PKCE; el puente solo canjea el código con el secreto de la aplicación de Kick.
   const pendientes = new Map();
   let loginTwitch = null;
+  let loginYouTube = null;
   const pagina = (res, codigo, titulo, texto) => {
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     res.writeHead(codigo, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -242,7 +336,7 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     const yo = u?.cuerpo?.data?.[0] || {};
     config.cambiar({ cuentas: { kick: {
       modo: 'oficial', activa: true, usuario: yo.name || '',
-      sesion: { access_token: t.cuerpo.access_token, refresh_token: t.cuerpo.refresh_token, expira: Date.now() + Number(t.cuerpo.expires_in || 3600) * 1000, user_id: yo.user_id ?? null },
+      sesion: { access_token: t.cuerpo.access_token, refresh_token: t.cuerpo.refresh_token, expira: Date.now() + Number(t.cuerpo.expires_in || 3600) * 1000, user_id: yo.user_id ?? null, moderacion: true },
     } } });
     aplicarCuentas();
     difundir({ ev: 'cuentas' });
@@ -259,7 +353,7 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     if (url.pathname === '/api/eventos') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 2000\n\n');
-      enviar(res, { ev: 'inicio', ...bus.estado(), overlay: config.datos.overlay, alertas: config.datos.alertas, perfiles: config.perfiles(), voz: config.datos.voz, conexiones: estadoConexiones(), escritorio: !!extras.ajustarVentana, pruebaAuto: pruebaAuto.estado, idioma: idioma(), idiomaElegido: config.datos.idioma });
+      enviar(res, { ev: 'inicio', ...bus.estado(), overlay: config.datos.overlay, alertas: config.datos.alertas, alertasTiktok: config.datos.alertasTiktok, perfiles: config.perfiles(), voz: config.datos.voz, conexiones: estadoConexiones(), sesion: fotoSesion(), escritorio: !!extras.ajustarVentana, pruebaAuto: pruebaAuto.estado, idioma: idioma(), idiomaElegido: config.datos.idioma });
       clientes.add(res);
       if (url.searchParams.get('lector') === '1') lectores.set(res, { escritorio: /Electron\//.test(req.headers['user-agent'] || '') ? 1 : 0, desde: Date.now() });
       const latido = setInterval(() => res.write(': latido\n\n'), 20_000);
@@ -306,7 +400,7 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     }
 
     // Archivos de la interfaz. /overlay y /dock sin extensión, para que la URL de OBS sea corta.
-    const nombre = { '/': '/dock.html', '/dock': '/dock.html', '/overlay': '/overlay.html', '/alertas': '/alertas.html', '/espectadores': '/espectadores.html' }[url.pathname] || url.pathname;
+    const nombre = { '/': '/dock.html', '/dock': '/dock.html', '/overlay': '/overlay.html', '/alertas': '/alertas.html', '/espectadores': '/espectadores.html', '/panel': '/panel.html', '/alertas-tiktok': '/alertas-tiktok.html' }[url.pathname] || url.pathname;
     const archivo = path.normalize(path.join(APP, nombre));
     if (!archivo.startsWith(APP + path.sep)) { res.writeHead(403); return res.end(); }
     fs.readFile(archivo, (err, buf) => {
@@ -326,6 +420,9 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     },
     cerrar() {
       pruebaAuto.configurar({ activo: false });
+      clearInterval(muestreo);
+      clearTimeout(avisoSesion);
+      sesion.cerrar();
       for (const c of Object.values(conectores)) c.detener();
       for (const c of clientes) c.end();
       servidor.close();

@@ -12,8 +12,10 @@
   const perfilesTodos = () => (config ? [{ id: 'principal', nombre: 'Principal', overlay: config.overlay, alertas: config.alertas, filtro: config.filtro }, ...(config.perfiles || [])] : []);
   const perfilPor = id => perfilesTodos().find(p => p.id === id) || null;
   // Lo que edita cada pestaña: la apariencia del perfil elegido (la voz es una sola para todos).
-  const datosDe = seccion => (seccion === 'voz' ? config[seccion] : (perfilPor(perfilEd) || perfilPor('principal'))[seccion]);
-  const guardarSeccion = seccion => (seccion === 'voz' || perfilEd === 'principal'
+  // Secciones que no dependen de los perfiles.
+  const esGlobal = seccion => seccion === 'voz' || seccion === 'alertasTiktok';
+  const datosDe = seccion => (esGlobal(seccion) ? config[seccion] : (perfilPor(perfilEd) || perfilPor('principal'))[seccion]);
+  const guardarSeccion = seccion => (esGlobal(seccion) || perfilEd === 'principal'
     ? MC.orden('config', { [seccion]: config[seccion] })
     : MC.orden('perfil', { id: perfilEd, [seccion]: datosDe(seccion) }));
   const LIMITE_FEED = 500;
@@ -99,30 +101,38 @@
 
   // Cuenta de Twitch opcional: inicio de sesión por código (twitch.tv/activate).
   let codigoTwitch = null;
+  // Caja con el código de dispositivo (Twitch y Google): se abre la página, se escribe el código y se espera.
+  function cajaCodigo(caja, codigo, texto, cancelar) {
+    caja.append(MC.el('p', 'detalle', texto), MC.el('div', 'codigo', codigo.codigo));
+    const abrir = MC.el('a', 'boton principal ancho', 'Abrir la página del código');
+    abrir.href = codigo.url;
+    abrir.target = '_blank';
+    abrir.rel = 'noopener';
+    const c = MC.el('button', 'enlace', 'Cancelar');
+    c.onclick = cancelar;
+    caja.append(abrir, c);
+  }
+  const iniciarTwitch = async () => {
+    try { codigoTwitch = await MC.orden('twitch-login'); } catch (e) { alert(MC.t(e.message)); }
+    dibujarCuentas();
+  };
   function cuerpoTwitch(cuenta, tarjeta) {
     const caja = MC.el('div', 'sesion-twitch');
-    if (cuenta.conSesion) {
+    if (codigoTwitch) {
+      cajaCodigo(caja, codigoTwitch, 'Abre twitch.tv/activate e introduce este código:', () => { codigoTwitch = null; MC.orden('twitch-cancelar'); dibujarCuentas(); });
+    } else if (cuenta.conSesion) {
       caja.append(MC.el('span', 'usuario', `Sesión: @${cuenta.usuario || 'twitch'}`));
       const salir = MC.el('button', 'enlace', 'Cerrar sesión');
       salir.onclick = async () => { config = await MC.orden('twitch-salir'); dibujarCuentas(); };
       caja.append(salir);
-    } else if (codigoTwitch) {
-      caja.append(MC.el('p', 'detalle', 'Abre twitch.tv/activate e introduce este código:'));
-      const codigo = MC.el('div', 'codigo', codigoTwitch.codigo);
-      caja.append(codigo);
-      const abrir = MC.el('a', 'boton principal ancho', 'Abrir twitch.tv/activate');
-      abrir.href = codigoTwitch.url;
-      abrir.target = '_blank';
-      abrir.rel = 'noopener';
-      const cancelar = MC.el('button', 'enlace', 'Cancelar');
-      cancelar.onclick = () => { codigoTwitch = null; MC.orden('twitch-cancelar'); dibujarCuentas(); };
-      caja.append(abrir, cancelar);
+      if (!cuenta.puedeModerar) {
+        const b = MC.el('button', 'enlace', 'Activar moderación (borrar, expulsar y banear)');
+        b.onclick = iniciarTwitch;
+        caja.append(b);
+      }
     } else if (cuenta.clientIdListo) {
-      const b = MC.el('button', 'enlace', 'Iniciar sesión en Twitch (follows, canjes, avatares)');
-      b.onclick = async () => {
-        try { codigoTwitch = await MC.orden('twitch-login'); } catch (e) { alert(MC.t(e.message)); }
-        dibujarCuentas();
-      };
+      const b = MC.el('button', 'enlace', 'Iniciar sesión en Twitch (follows, canjes, avatares, moderación)');
+      b.onclick = iniciarTwitch;
       caja.append(b);
     }
     if (!cuenta.conSesion) {
@@ -135,6 +145,51 @@
       input.setAttribute('aria-label', 'Client ID de la aplicación de Twitch');
       f.append(input, MC.el('button', null, 'Guardar'));
       f.onsubmit = ev => { ev.preventDefault(); guardarCuenta('twitch', { clientId: input.value.trim() }); };
+      avanzado.append(f);
+      caja.append(avanzado);
+    }
+    tarjeta.append(caja);
+  }
+
+  // YouTube: el chat se lee sin cuenta; para moderar hace falta una cuenta de Google y un ID de cliente propio.
+  let codigoYouTube = null;
+  function cuerpoYouTube(cuenta, tarjeta) {
+    const caja = MC.el('div', 'sesion-twitch');
+    if (codigoYouTube) {
+      cajaCodigo(caja, codigoYouTube, 'Abre google.com/device e introduce este código:', () => { codigoYouTube = null; MC.orden('youtube-cancelar'); dibujarCuentas(); });
+    } else if (cuenta.puedeModerar) {
+      caja.append(MC.el('span', 'usuario', 'Moderación activada'));
+      const salir = MC.el('button', 'enlace', 'Cerrar sesión de Google');
+      salir.onclick = async () => { config = await MC.orden('youtube-salir'); dibujarCuentas(); };
+      caja.append(salir);
+    } else if (cuenta.clientId && cuenta.secretoListo) {
+      const b = MC.el('button', 'enlace', 'Activar moderación con Google');
+      b.onclick = async () => {
+        try { codigoYouTube = await MC.orden('youtube-login'); } catch (e) { alert(MC.t(e.message)); }
+        dibujarCuentas();
+      };
+      caja.append(b);
+    }
+    if (!cuenta.puedeModerar) {
+      const avanzado = MC.el('details', 'avanzado');
+      avanzado.append(MC.el('summary', null, 'Moderar en YouTube (ID de cliente de Google)'));
+      avanzado.append(MC.el('p', 'detalle', 'En Google Cloud crea un ID de cliente de tipo «TV y dispositivos de entrada limitada» con la API de YouTube Data v3 activada, y pega aquí su ID y su secreto.'));
+      const f = MC.el('form', 'cuenta-form');
+      const id = MC.el('input');
+      id.value = cuenta.clientId || '';
+      id.placeholder = 'ID de cliente';
+      id.setAttribute('aria-label', 'ID de cliente de Google');
+      const secreto = MC.el('input');
+      secreto.type = 'password';
+      secreto.placeholder = cuenta.secretoListo ? 'Secreto guardado' : 'Secreto del cliente';
+      secreto.setAttribute('aria-label', 'Secreto del cliente de Google');
+      f.append(id, secreto, MC.el('button', null, 'Guardar'));
+      f.onsubmit = ev => {
+        ev.preventDefault();
+        const cambios = { clientId: id.value.trim() };
+        if (secreto.value.trim()) cambios.clientSecret = secreto.value.trim();
+        guardarCuenta('youtube', cambios);
+      };
       avanzado.append(f);
       caja.append(avanzado);
     }
@@ -170,11 +225,16 @@
       if (c.modos) ayuda = cuerpoKick(c, cuenta, tarjeta);
       else tarjeta.append(formularioCanal(c, cuenta));
       if (c.cuentaTwitch) cuerpoTwitch(cuenta, tarjeta);
+      if (c.id === 'youtube') cuerpoYouTube(cuenta, tarjeta);
       if (c.login) {
         // Algunos directos solo se ven con sesión iniciada: abre TikTok en una ventana de la app.
         const b = MC.el('button', 'enlace', 'Iniciar sesión en TikTok (opcional)');
         b.onclick = () => MC.orden('tiktok-login').catch(e => alert(MC.t(e.message)));
         tarjeta.append(b);
+        // Temporal: para averiguar cómo moderar TikTok con la sesión iniciada.
+        const d = MC.el('button', 'enlace', 'Descubrir moderación de TikTok (avanzado)');
+        d.onclick = () => MC.orden('tiktok-descubrir').then(r => alert(`${MC.t('Anotando en')}: ${r.archivo}`)).catch(e => alert(MC.t(e.message)));
+        tarjeta.append(d);
       }
       if (est.detalle && est.estado !== 'parado') tarjeta.append(MC.el('p', 'detalle', est.detalle));
       else if (!cuenta.activa && ayuda) tarjeta.append(MC.el('p', 'detalle', ayuda));
@@ -247,6 +307,35 @@
   feed.addEventListener('load', ajustar, true);
   window.addEventListener('resize', ajustar);
 
+  // Menú de moderación de un mensaje: borrar, expulsar un rato o banear, con la cuenta de esa plataforma.
+  const DURACIONES = [[60, '1 minuto'], [600, '10 minutos'], [3600, '1 hora'], [86400, '24 horas']];
+  const PERMISO = {
+    twitch: 'Falta el permiso de moderación: en la tarjeta de Twitch pulsa «Activar moderación».',
+    youtube: 'Para moderar YouTube inicia sesión con Google en la tarjeta de YouTube.',
+    kick: 'Para moderar Kick cierra sesión y vuelve a iniciarla en la tarjeta de Kick (modo «Con mi cuenta»).',
+  };
+  function cerrarMenuModeracion() { document.querySelector('.menu-mod')?.remove(); }
+  document.addEventListener('click', cerrarMenuModeracion);
+  function abrirMenuModeracion(boton, m) {
+    cerrarMenuModeracion();
+    if (!config?.cuentas?.[m.plataforma]?.puedeModerar) return alert(MC.t(PERMISO[m.plataforma]));
+    const menu = MC.el('div', 'menu-mod');
+    const hacer = async (accion, segundos, aviso) => {
+      cerrarMenuModeracion();
+      if (aviso && !confirm(MC.t(aviso))) return;
+      try { await MC.orden('moderar', { accion, segundos, m: { id: m.id, plataforma: m.plataforma, texto: m.texto, fecha: m.fecha, autor: { id: m.autor.id, nombre: m.autor.nombre } } }); } catch (e) { alert(MC.t(e.message)); }
+    };
+    const item = (texto, f, peligro) => { const b = MC.el('button', peligro ? 'peligro' : null, texto); b.onclick = f; menu.append(b); };
+    menu.append(MC.el('div', 'menu-mod-cab', m.autor.nombre));
+    item('Borrar mensaje', () => hacer('borrar'));
+    for (const [seg, etiqueta] of DURACIONES) item(`Expulsar ${etiqueta}`, () => hacer('expulsar', seg));
+    item('Banear', () => hacer('banear', 0, `¿Banear a ${m.autor.nombre} de forma permanente?`), true);
+    document.body.append(menu);
+    const r = boton.getBoundingClientRect();
+    menu.style.top = `${Math.min(r.bottom + 2, innerHeight - menu.offsetHeight - 4)}px`;
+    menu.style.left = `${Math.max(4, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 4))}px`;
+  }
+
   function anadir(m, { animar = true } = {}) {
     const ov = config?.overlay || {};
     // En el dock (fondo oscuro) un color fijo o de plataforma se mantiene; el resto, con el tema elegido.
@@ -264,6 +353,13 @@
     b2.title = 'Quitar del overlay';
     b2.onclick = () => MC.orden('ocultar', { id: m.id });
     acciones.append(b1, b2);
+    // Moderación en la plataforma de origen (TikTok no tiene API de moderación).
+    if (m.tipo === 'mensaje' && ['twitch', 'youtube', 'kick'].includes(m.plataforma)) {
+      const b3 = MC.el('button', 'con-icono', '🛡');
+      b3.title = 'Moderar';
+      b3.onclick = ev => { ev.stopPropagation(); abrirMenuModeracion(b3, m); };
+      acciones.append(b3);
+    }
     nodo.append(acciones);
     if (animar) nodo.classList.add('nuevo');
     // Clic en un mensaje cortado: se despliega entero (otro clic lo vuelve a plegar). Los botones no cuentan.
@@ -478,6 +574,47 @@
         { k: 'plantillas.raid', t: 'Raid', tipo: 'texto', ejemplo: '¡Raid de {nombre} con {cantidad}!' },
       ],
     },
+    // Alertas de TikTok para escenas verticales.
+    alertasTiktok: {
+      seccion: 'alertasTiktok', ruta: '/alertas-tiktok', ayuda: 'En OBS: escena vertical → Fuente → Navegador → pega esta URL. Recomendado 960 × 294. Activa "Controlar audio mediante OBS" para el sonido.',
+      controles: [
+        { titulo: 'Qué alertas salen', abierto: true },
+        { k: 'tipos.follow', t: 'Nuevos seguidores', tipo: 'si', probar: 'tiktok-follow' },
+        { k: 'tipos.likes', t: 'Me gusta', tipo: 'si', probar: 'tiktok-likes' },
+        { k: 'tipos.compartido', t: 'LIVE compartido', tipo: 'si', probar: 'tiktok-compartido' },
+        { k: 'tipos.regalo', t: 'Regalos', tipo: 'si', probar: 'tiktok-pequeno' },
+        { k: 'tipos.superfan', t: 'Super Fan', tipo: 'si', probar: 'tiktok-superfan' },
+        { k: 'cadaLikes', t: 'Avisar cada tantos me gusta', tipo: 'numero', min: 10, max: 1000000 },
+        { titulo: 'Tamaño de los regalos', ayuda: 'Desde cuántos diamantes un regalo es mediano o grande. Los grandes y los Super Fan llenan toda la fuente.' },
+        { k: 'regaloMediano', t: 'Mediano desde (diamantes)', tipo: 'numero', min: 1, max: 100000 },
+        { k: 'regaloGrande', t: 'Grande desde (diamantes)', tipo: 'numero', min: 1, max: 100000 },
+        { titulo: 'Tamaño y posición', ayuda: 'Pon en OBS la fuente de navegador con este mismo tamaño.' },
+        { k: 'fuenteAncho', t: 'Ancho de la fuente en OBS', tipo: 'numero', min: 100, max: 3840, u: 'px' },
+        { k: 'fuenteAlto', t: 'Alto de la fuente en OBS', tipo: 'numero', min: 60, max: 2160, u: 'px' },
+        { k: 'alinear', t: 'Posición', tipo: 'opciones', op: [['arriba', 'Arriba'], ['abajo', 'Abajo']] },
+        { k: 'escala', t: 'Tamaño', tipo: 'rango', min: 0.4, max: 1, paso: 0.05, mostrar: v => `${Math.round(v * 100)}%` },
+        { titulo: 'Aspecto' },
+        { k: 'acento', t: 'Color de las pequeñas', tipo: 'color' },
+        { k: 'acentoGrande', t: 'Color de las grandes', tipo: 'color' },
+        { k: 'fuente', t: 'Fuente', tipo: 'lista', op: FUENTES },
+        { k: 'duracion', t: 'Tiempo en pantalla', tipo: 'rango', min: 2, max: 20, paso: 1, u: 's' },
+        { k: 'duracionGrande', t: 'Tiempo de las grandes', tipo: 'rango', min: 3, max: 30, paso: 1, u: 's' },
+        { titulo: 'Imágenes', ayuda: 'Tus emotes, imágenes, GIF o vídeos. Sin ninguna, se muestra la imagen del regalo o el avatar.' },
+        ...['medio', 'sonido'].flatMap(tipo => [
+          ...(tipo === 'sonido' ? [
+            { titulo: 'Sonidos', ayuda: 'Sonidos de serie (Kenney, CC0), generados o tus propios archivos (MP3, OGG, WAV, M4A).' },
+            { k: 'volumen', t: 'Volumen', tipo: 'rango', min: 0, max: 1, paso: 0.05, u: '%', mostrar: v => Math.round(v * 100) },
+          ] : []),
+          { k: `${tipo}s.follow`, t: 'Nuevo seguidor', tipo },
+          { k: `${tipo}s.likes`, t: 'Me gusta', tipo },
+          { k: `${tipo}s.compartido`, t: 'LIVE compartido', tipo },
+          { k: `${tipo}s.pequeno`, t: 'Regalo pequeño', tipo },
+          { k: `${tipo}s.mediano`, t: 'Regalo mediano', tipo },
+          { k: `${tipo}s.grande`, t: 'Regalo grande', tipo },
+          { k: `${tipo}s.superfan`, t: 'Super Fan', tipo },
+        ]),
+      ],
+    },
     // Lectura en voz alta: no es un overlay, así que no lleva URL ni vista previa.
     voz: {
       seccion: 'voz',
@@ -533,7 +670,7 @@
     const lista = perfilesTodos();
     if (!perfilPor(perfilEd)) perfilEd = 'principal';
     // La voz es una sola: en esa pestaña no hay perfiles.
-    const conPerfil = PESTANAS[pestana].seccion !== 'voz';
+    const conPerfil = !esGlobal(PESTANAS[pestana].seccion);
     $('perfil-barra').hidden = !conPerfil;
     $('perfil-que').hidden = !conPerfil;
 
@@ -880,7 +1017,7 @@
     caja.style.height = `${Math.round(h * escala)}px`;
     $('vista-medida').textContent = `${w} × ${h}`;
   }
-  window.addEventListener('resize', () => ajustarVista());
+  new ResizeObserver(() => ajustarVista()).observe($('vista-caja'));
   const abiertos = new Set();
 
   // ---------- Sonidos y archivos propios de las alertas ----------
@@ -943,7 +1080,7 @@
         if (!/^\/(sonidos|medios)\//.test(sel.value)) return;
         reproduciendo?.pause();
         reproduciendo = new Audio(sel.value);
-        reproduciendo.volume = datosDe('alertas').volumen ?? 0.6;
+        reproduciendo.volume = datosDe(pestana === 'alertasTiktok' ? pestana : 'alertas').volumen ?? 0.6;
         reproduciendo.play().catch(() => {});
       };
       botones.append(play);
@@ -972,7 +1109,7 @@
     caja.append(vista);
     return caja;
   }
-  cargarBiblioteca().then(() => { if (config?.alertas && pestana === 'alertas') dibujarEditor(); });
+  cargarBiblioteca().then(() => { if (config?.alertas && pestana.startsWith('alertas')) dibujarEditor(); });
   const cerradas = new Set();
 
   for (const b of document.querySelectorAll('[data-pestana]')) b.onclick = () => { pestana = b.dataset.pestana; dibujarEditor(); };
@@ -1192,7 +1329,7 @@
     abierta() { $('servidor').textContent = 'En marcha'; $('servidor').className = 'chip ok'; },
     caida() { $('servidor').textContent = 'Sin conexión con la app'; $('servidor').className = 'chip mal'; },
     inicio(e) {
-      config = { ...(config || {}), overlay: e.overlay, alertas: e.alertas };
+      config = { ...(config || {}), overlay: e.overlay, alertas: e.alertas, alertasTiktok: e.alertasTiktok };
       conexiones = e.conexiones;
       escritorio = !!e.escritorio;
       if (e.pruebaAuto) mostrarAuto(e.pruebaAuto);
@@ -1232,11 +1369,13 @@
     cuentas() {
       fetch('/api/config').then(r => r.json()).then(c => {
         config = c;
-        if (c.cuentas.twitch.conSesion) codigoTwitch = null;
+        // Este aviso llega al terminar cualquier inicio de sesión por código (bien o mal).
+        codigoTwitch = null;
+        codigoYouTube = null;
         dibujarCuentas();
       });
     },
-    aviso(e) { codigoTwitch = null; alert(MC.t(e.texto)); },
+    aviso(e) { codigoTwitch = null; codigoYouTube = null; alert(MC.t(e.texto)); },
     'prueba-auto'(e) { mostrarAuto(e); },
     actualizacion(e) { mostrarActualizacion(e); },
   }, { lector: true });

@@ -38,7 +38,7 @@ test('cada opción del editor y de las cuentas tiene traducción', () => {
   for (const m of dock.matchAll(/\['[\w-]+', '([^']+)'\]/g)) textos.add(m[1]);
   for (const m of dock.matchAll(/ayuda: '([^']+)'/g)) textos.add(m[1]);
   // Nombres propios que no se traducen.
-  const iguales = new Set(['Twitch', 'YouTube', 'TikTok', 'Kick', 'GitHub', 'Instagram', 'Ko-fi', 'Chat', 'Raid', 'Raids', 'Follow', 'Follows', 'Normal', 'Minimal', 'Zoom', 'Pizzicato 1', 'Pizzicato 2', 'Pep', 'Gong', 'Español', 'English', 'Streamer']);
+  const iguales = new Set(['Twitch', 'YouTube', 'TikTok', 'Kick', 'GitHub', 'Instagram', 'Ko-fi', 'Chat', 'Raid', 'Raids', 'Follow', 'Follows', 'Super Fan', 'Normal', 'Minimal', 'Zoom', 'Pizzicato 1', 'Pizzicato 2', 'Pep', 'Gong', 'Español', 'English', 'Streamer']);
   // Los identificadores internos (en minúsculas y con guiones) no son texto visible.
   const faltan = [...textos].filter(t => !iguales.has(t) && !/^[a-z]+(-[a-z]+)*$/.test(t) && en(t) === t);
   assert.deepEqual(faltan, []);

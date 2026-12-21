@@ -70,11 +70,11 @@ test('regalos: los de racha solo cuentan al terminar, con monedas e imagen', () 
   assert.equal(tiktok.interpretar('WebcastGiftMessage', regalo(false, 2, 1)).mensaje.titulo, 'Rose · 1 moneda');
 });
 
-test('follow (y compartir se ignora), suscripción y espectadores', () => {
+test('follow, compartir, suscripción y espectadores', () => {
   const social = tv => msg(eventoBase(20, 1, tv), campo(2, usuarioPb(4, 'Fan', 'fan')));
   const f = tiktok.interpretar('WebcastSocialMessage', social('pm_main_follow_message_viewer_2')).mensaje;
   assert.deepEqual([f.tipo, f.titulo], ['follow', 'Fan te sigue']);
-  assert.equal(tiktok.interpretar('WebcastSocialMessage', social('pm_mt_guidance_share')), null);
+  assert.deepEqual(tiktok.interpretar('WebcastSocialMessage', social('pm_mt_guidance_share')).social.tipo, 'compartido');
   const s = tiktok.interpretar('WebcastSubNotifyMessage', msg(eventoBase(21, 1), campo(2, usuarioPb(5, 'Fiel', 'fiel')), campo(4, 3))).mensaje;
   assert.deepEqual([s.tipo, s.cantidad, s.titulo], ['suscripcion', 3, 'Fiel renueva: 3 meses']);
   assert.deepEqual(tiktok.interpretar('WebcastRoomUserSeqMessage', msg(campo(3, 1234))), { espectadores: 1234 });

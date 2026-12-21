@@ -97,3 +97,21 @@ test/                            pruebas
 ## Licencia
 
 MIT. Ver [LICENSE](LICENSE).
+
+## Paneles del directo para OBS (`/panel`)
+
+Paneles de navegador personalizados de OBS (Paneles → Paneles de navegador personalizados) servidos por la app:
+`http://127.0.0.1:7390/panel?vista=` + `eventos` (donaciones, regalos, subs, follows, raids), `espectadores` (por plataforma, total, gráfica, pico y media),
+`top` (top del chat y top de regalos; también `chat` y `regalos` por separado), `historial` (regalos de TikTok, uno por fila), `resumen` (meta, duración y totales) o `todo` (con pestañas).
+Se pueden combinar: `?vista=eventos,resumen`. `node tools/instalar-docks-obs.js` los añade a OBS (con OBS cerrado; `--quitar` los retira).
+Las estadísticas viven en `lib/sesion.js` y se guardan en `userdata/sesion.json`; «Nuevo directo» las pone a cero. La meta se configura en el propio panel Resumen.
+
+### Vistas por plataforma
+
+`/panel?plataforma=tiktok|twitch|youtube|kick` enseña solo los datos de esa plataforma (eventos, espectadores, tops, resumen y meta) con el aspecto de su panel nativo (`tiktok` = LIVE Studio). `/panel?vista=todo` es la general. `estilo=` fuerza otro aspecto. `tools/instalar-docks-obs.js` añade los docks «MTv · General / LIVE Studio / Twitch / YouTube / Kick» (con OBS cerrado).
+
+La vista de TikTok reproduce los paneles de LIVE Studio: «Resultados del LIVE» (diamantes, dinero, espectadores, seguidores, me gusta y regalos), «Historial de regalos» y «Mejores espectadores». El dinero es una estimación: diamantes × USD por diamante (0,004 de serie; se cambia en «Meta»).
+
+## Alertas de TikTok para vertical (`/alertas-tiktok`)
+
+Fuente de navegador de 960 × 294 con seguidores, me gusta (cada 1.000), LIVE compartido, regalos y Super Fan. Solo TikTok. Se configura en Diseño → «TikTok vertical» (tamaños por diamantes, colores, imágenes y sonidos). Los regalos grandes y los Super Fan llenan toda la fuente; el resto ocupa una franja de 130 px. Los nombres de los regalos salen en el idioma de la app (`lib/regalos-tiktok.js`).

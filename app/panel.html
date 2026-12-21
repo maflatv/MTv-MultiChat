@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>MTv MultiChat · Panel del directo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/mensajes.css">
+<link rel="stylesheet" href="/panel.css">
+</head>
+<body>
+<!-- Paneles personalizados de OBS (Paneles > Paneles de navegador personalizados):
+     http://127.0.0.1:7390/panel?plataforma=tiktok|twitch|youtube|kick (vista de esa plataforma) | ?vista=todo (general, todo a la vez) | eventos | espectadores | top | resumen | pestanas  (también chat, regalos) -->
+<header id="cabecera" hidden><span id="cab-logo"></span><div><b id="cab-titulo"></b><small id="cab-sub"></small></div><span id="cab-estado" class="estado"></span></header>
+<nav id="pestanas" hidden></nav>
+
+<section id="v-eventos" data-vista="eventos">
+  <h2 class="solo-todo" data-t="eventos">Eventos</h2>
+  <div id="eventos"></div>
+  <p class="vacio" id="eventos-vacio">Aún no hay eventos en este directo</p>
+</section>
+
+<section id="v-espectadores" data-vista="espectadores">
+  <h2 class="solo-todo" data-t="espectadores">Espectadores</h2>
+  <div id="plataformas"></div>
+  <div id="total-espectadores" class="tarjeta total" hidden>
+    <span class="v-nombre">Total</span><b class="cifra" id="total-cifra">0</b>
+  </div>
+  <div class="tarjeta" id="grafica-caja">
+    <svg id="grafica" viewBox="0 0 300 80" preserveAspectRatio="none"></svg>
+    <div class="pie"><span>Pico <b id="pico">—</b></span><span>Media <b id="media">—</b></span></div>
+  </div>
+  <p class="vacio" id="espectadores-vacio" hidden>Sin plataformas activas</p>
+</section>
+
+<section id="v-chat" data-vista="chat">
+  <h2 data-t="chat">Top del chat</h2>
+  <ol class="top" id="top-chat"></ol>
+  <p class="vacio" id="chat-vacio">Aún nadie ha escrito</p>
+</section>
+
+<section id="v-historial" data-vista="historial">
+  <h2>Historial de regalos</h2>
+  <div id="historial"></div>
+  <p class="vacio" id="historial-vacio">Aún no hay regalos en este directo</p>
+</section>
+
+<section id="v-regalos" data-vista="regalos">
+  <h2 data-t="regalos">Top de regalos</h2>
+  <ol class="top" id="top-regalos"></ol>
+  <p class="vacio" id="regalos-vacio">Aún no hay regalos ni donaciones</p>
+</section>
+
+<section id="v-resumen" data-vista="resumen">
+  <h2 class="solo-todo" data-t="resumen">Resumen del directo</h2>
+  <div class="tarjeta meta" id="meta" hidden>
+    <div class="meta-cab"><span id="meta-titulo"></span><b id="meta-cifras"></b></div>
+    <div class="barra"><i id="meta-barra"></i><span id="meta-pct"></span></div>
+  </div>
+  <div class="rejilla" id="totales"></div>
+  <p class="mas" id="totales-mas" hidden></p>
+  <div class="acciones">
+    <button id="ajustes-meta" type="button" title="Meta del directo">Meta</button>
+    <button id="reiniciar" type="button" title="Empezar un directo nuevo (pone todo a cero)">Nuevo directo</button>
+  </div>
+  <form id="form-meta" hidden>
+    <label class="check"><input type="checkbox" id="m-activa"> Mostrar meta</label>
+    <label>Mide
+      <select id="m-tipo">
+        <option value="seguidores">Seguidores nuevos</option>
+        <option value="monedas">Monedas de TikTok</option>
+        <option value="usd">Donaciones (USD)</option>
+        <option value="subs">Suscripciones</option>
+        <option value="espectadores">Espectadores ahora</option>
+      </select>
+    </label>
+    <label>Objetivo <input type="number" id="m-objetivo" min="1" step="1"></label>
+    <label>Ya llevo <input type="number" id="m-base" min="0" step="1"></label>
+    <label>Título <input type="text" id="m-titulo" maxlength="60" placeholder="Meta del directo"></label>
+    <label id="caja-diamante" hidden>USD por diamante (aprox.) <input type="number" id="m-diamante" min="0" max="0.05" step="0.0001"></label>
+    <button type="submit">Guardar</button>
+  </form>
+</section>
+
+<p class="vacio caida" id="caida" hidden>Sin conexión con la app</p>
+<script src="/i18n.js"></script>
+<script src="/comun.js"></script>
+<script src="/panel.js"></script>
+</body>
+</html>

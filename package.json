@@ -1,6 +1,6 @@
 {
   "name": "mtv-multichat",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Chat unificado de Twitch, YouTube, TikTok y Kick para directos, con dock y overlay para OBS",
   "author": "Mafla",

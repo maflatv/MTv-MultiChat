@@ -1,0 +1,35 @@
+/* Alertas de TikTok para escenas verticales. Las medidas van en --u (1 px de una fuente de 960 × 294): la tarjeta
+   grande llena la fuente entera y la pequeña ocupa algo menos de la mitad del alto. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+#escena { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; }
+body.arriba #escena { align-items: flex-start; }
+
+.al {
+  width: calc(960 * var(--u)); height: calc(130 * var(--u)); padding: 0 calc(26 * var(--u)); gap: calc(24 * var(--u));
+  display: flex; align-items: center; color: #fff; overflow: hidden;
+  background: linear-gradient(90deg, #1b1029f5, #2a1540f5);
+  border: calc(5 * var(--u)) solid var(--acento); border-radius: calc(25 * var(--u));
+  animation: entra .45s cubic-bezier(.2, 1.3, .5, 1) both;
+}
+.al .img { flex: none; width: calc(112 * var(--u)); height: calc(112 * var(--u)); object-fit: contain; animation: bota 1.1s ease-in-out infinite; }
+.al .img.redonda { border-radius: 50%; object-fit: cover; width: calc(92 * var(--u)); height: calc(92 * var(--u)); animation: none; }
+.al .txt { min-width: 0; flex: 1; line-height: 1.18; }
+.al b, .al span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al b { font-size: calc(40 * var(--u)); }
+.al span { font-size: calc(31 * var(--u)); color: #d9c8ff; }
+.al .regalo { flex: none; width: calc(92 * var(--u)); height: calc(92 * var(--u)); object-fit: contain; }
+
+.al.grande { height: calc(294 * var(--u)); background: linear-gradient(90deg, #3a2300f5, #5a3500f5); border-color: var(--acento-grande); }
+.al.grande .img { width: calc(252 * var(--u)); height: calc(252 * var(--u)); }
+.al.grande .img.redonda { width: calc(200 * var(--u)); height: calc(200 * var(--u)); }
+.al.grande b { font-size: calc(54 * var(--u)); white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.al.grande span { font-size: calc(40 * var(--u)); color: #ffe3a0; margin-top: calc(8 * var(--u)); }
+.al.grande .regalo { width: calc(150 * var(--u)); height: calc(150 * var(--u)); }
+
+@keyframes entra { from { opacity: 0; transform: translateY(40%) scale(.94); } }
+@keyframes entra-arriba { from { opacity: 0; transform: translateY(-40%) scale(.94); } }
+@keyframes sale { to { opacity: 0; transform: scale(.94); } }
+@keyframes bota { 50% { transform: translateY(-5%) scale(1.04); } }
+body.arriba .al { animation-name: entra-arriba; }
+body .al.saliendo { animation: sale .4s ease-in both; }

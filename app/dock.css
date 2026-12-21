@@ -102,7 +102,8 @@ button.enlace { background: none; border: 0; padding: 4px 0 0; color: var(--suav
 /* Vista previa: el iframe tiene el tamaño real de la fuente de OBS y se escala para caber. */
 #vista-caja { position: relative; width: 100%; overflow: hidden; margin: 4px 0 12px; border: 1px solid var(--borde); border-radius: 8px;
   background: repeating-conic-gradient(#2a2633 0 25%, #221f2b 0 50%) 0 0 / 20px 20px; }
-#vista { border: 0; transform-origin: 0 0; display: block; background: transparent; }
+/* Mismo color-scheme que la página de dentro: si no coinciden, el navegador le pone fondo blanco. */
+#vista { color-scheme: light; border: 0; transform-origin: 0 0; display: block; background: transparent; }
 #vista-medida { position: absolute; right: 6px; bottom: 4px; font-size: 11px; color: var(--suave); background: rgba(0, 0, 0, .55); padding: 1px 6px; border-radius: 4px; pointer-events: none; }
 .numero { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .numero input { width: 90px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--borde); border-radius: 6px; padding: 4px 6px; }
@@ -292,3 +293,10 @@ button.peligro { background: var(--mal); border-color: var(--mal); color: #fff; 
 .matriz .no-existe { color: var(--suave); opacity: .5; }
 .matriz tr:nth-child(even) td, .matriz tr:nth-child(even) th { background: rgba(255, 255, 255, .02); }
 #ver-como { padding: 3px 6px; max-width: 140px; }
+
+/* Menú de moderación de un mensaje */
+.menu-mod { position: fixed; z-index: 50; min-width: 170px; background: var(--bg); border: 1px solid var(--borde); border-radius: 8px; padding: 4px; display: flex; flex-direction: column; box-shadow: 0 6px 20px #0008; }
+.menu-mod-cab { padding: 4px 8px; font-size: 12px; opacity: .7; border-bottom: 1px solid var(--borde); margin-bottom: 3px; }
+.menu-mod button { text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+.menu-mod button:hover { background: #ffffff18; }
+.menu-mod button.peligro { color: #ff6b6b; }

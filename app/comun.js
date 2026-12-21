@@ -249,7 +249,9 @@ function dibujarMensaje(m, op = {}) {
 
   if (m.tipo !== 'mensaje') {
     const cab = el('div', 'evento');
-    cab.append(el('span', 'evento-tipo', ETIQUETA_TIPO[m.tipo] || m.tipo));
+    // Los canjes de puntos (Twitch y Kick) son avisos con id «…:canje:…»: se etiquetan como Canje, no como Aviso.
+    const etiqueta = m.tipo === 'aviso' && /:canje:/.test(m.id) ? 'Canje' : ETIQUETA_TIPO[m.tipo] || m.tipo;
+    cab.append(el('span', 'evento-tipo', etiqueta));
     if (m.titulo) cab.append(el('span', 'evento-titulo', m.titulo));
     caja.append(cab);
   }

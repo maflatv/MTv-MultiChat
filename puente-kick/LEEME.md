@@ -20,7 +20,7 @@ Solo hay que montarlo una vez, para todos los usuarios de MTv MultiChat. Funcion
 2. **Crear aplicación**:
    - Nombre: `MTv MultiChat`
    - Redirect URL: `PUENTE/callback`
-   - Permisos (scopes): `user:read`, `channel:read`, `events:subscribe`, `channel:rewards:read`, `kicks:read`
+   - Permisos (scopes): `user:read`, `channel:read`, `events:subscribe`, `channel:rewards:read`, `kicks:read`, `moderation:chat_message:manage`, `moderation:ban` (estos dos, para moderar desde el dock)
    - Activa **Enable Webhooks** y pon como Webhook URL: `PUENTE/webhook`
 3. Copia el **Client ID** y el **Client Secret**.
 

@@ -7,7 +7,7 @@ const { app, BrowserWindow, dialog, screen, shell } = require('electron');
 const { ES_INSTALADA, RAIZ, VERSION, carpetaDatos } = require('../lib/runtime.js');
 const { crearServidor } = require('../server.js');
 const { KickVentana } = require('../lib/conectores/kick-ventana.js');
-const { TikTokVentana, abrirInicioSesion } = require('../lib/conectores/tiktok-ventana.js');
+const { TikTokVentana, abrirInicioSesion, abrirDescubrimiento } = require('../lib/conectores/tiktok-ventana.js');
 
 const DATOS = carpetaDatos();
 const ICONO = path.join(RAIZ, 'build', 'icon.ico');
@@ -126,7 +126,7 @@ app.whenReady().then(async () => {
     dock.setOpacity(Math.min(Math.max(Number(op.opacidad) || 1, 0.3), 1));
     dock.setAlwaysOnTop(!!op.encima, 'floating');
   };
-  servidor = crearServidor({ datos: DATOS, extras: { KickVentana, TikTokVentana, abrirLoginTikTok: abrirInicioSesion, ajustarVentana, actualizacion, idiomaSistema: app.getLocale() } });
+  servidor = crearServidor({ datos: DATOS, extras: { KickVentana, TikTokVentana, abrirLoginTikTok: abrirInicioSesion, descubrirTikTok: entrada => { const archivo = path.join(DATOS, 'tiktok-descubrir.jsonl'); abrirDescubrimiento(entrada, archivo); return archivo; }, ajustarVentana, actualizacion, idiomaSistema: app.getLocale() } });
   let puerto;
   try {
     puerto = await servidor.escuchar();
