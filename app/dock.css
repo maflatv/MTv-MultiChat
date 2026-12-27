@@ -300,3 +300,11 @@ button.peligro { background: var(--mal); border-color: var(--mal); color: #fff; 
 .menu-mod button { text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
 .menu-mod button:hover { background: #ffffff18; }
 .menu-mod button.peligro { color: #ff6b6b; }
+
+/* Alertas por recompensa de puntos */
+.recompensas { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.recompensas > button, .recompensa > button { align-self: flex-start; padding: 5px 10px; }
+.recompensa { border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; }
+.recompensa > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.recompensa > summary .nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.recompensa select, .recompensa input { min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--borde); border-radius: 6px; padding: 5px 8px; }

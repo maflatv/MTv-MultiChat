@@ -1,0 +1,22 @@
+/* La tarjeta llena la fuente de OBS: en fila si es ancha, en columna si es más bien cuadrada. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+#tarjeta {
+  --acento: #ffd257; --fondo: #141528;
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 4vh 3vw; padding: 5vh 4vw;
+  border: 3px solid var(--acento); border-radius: 14px; background: var(--fondo); color: #fff;
+  opacity: 0; transform: scale(.85); transition: opacity .35s, transform .35s cubic-bezier(.3, 1.6, .6, 1);
+}
+#tarjeta.visible { opacity: 1; transform: none; }
+#emote, #corona { flex: none; height: 84vh; max-width: 34vw; object-fit: contain; }
+#corona { font-size: 58vh; line-height: 84vh; }
+[hidden] { display: none !important; }
+#textos { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.12; font-weight: 900; white-space: nowrap; }
+#titulo { color: var(--acento); font-size: .62em; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
+#nombre { overflow: hidden; text-overflow: ellipsis; font-weight: 900; }
+@media (max-aspect-ratio: 5/2) {
+  #tarjeta { flex-direction: column; gap: 0; padding: 3vh 4vw 5vh; }
+  #emote, #corona { height: auto; max-width: 90vw; flex: 1; min-height: 0; }
+  #corona { font-size: 42vh; line-height: 1.1; }
+  #textos { flex: none; width: 100%; text-align: center; }
+}

@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { crear } = require('../lib/mensaje.js');
-const { fraseParaLeer, limpiar, nombreLegible } = require('../lib/voz.js');
+const { fraseParaLeer, fraseDeRecompensa, limpiar, nombreLegible } = require('../lib/voz.js');
 const { POR_DEFECTO } = require('../lib/config.js');
 const { crearServidor } = require('../server.js');
 
@@ -62,6 +62,16 @@ test('eventos: por tipo, mínimo de donación y mensaje que acompaña', () => {
   assert.equal(fraseParaLeer(follow, voz({ eventos: { ...POR_DEFECTO.voz.eventos, follow: true } }), { idioma: 'en' }), 'Ana followed you');
   const regalo = crear({ id: 'g', plataforma: 'tiktok', tipo: 'donacion', autor: { nombre: 'Kiwi' }, titulo: 'Rosa · 5 monedas', importe: { valor: 5, moneda: 'COINS', usd: 0.07 } });
   assert.equal(fraseParaLeer(regalo, voz({ leerMensajeEventos: false })), 'Kiwi dona Rosa, 5 monedas');
+});
+
+test('recompensa con lectura propia: solo el texto del espectador, aunque la voz esté apagada', () => {
+  const canje = (recompensa, texto) => crear({ id: 'c', plataforma: 'twitch', tipo: 'aviso', autor: { nombre: 'Luna' }, titulo: 'Luna canjea', recompensa, texto });
+  const recs = [{ nombre: 'Dime algo', leer: true, volumen: 0.5 }, { nombre: 'Agua' }];
+  const apagada = voz({ activa: false });
+  assert.deepEqual(fraseDeRecompensa(canje(' dime ALGO ', 'guapo'), apagada, recs), { texto: 'guapo', volumen: 0.5 });
+  assert.equal(fraseDeRecompensa(canje('Agua', 'hola'), apagada, recs), null);
+  assert.equal(fraseDeRecompensa(canje('Dime algo', ''), apagada, recs), null);
+  assert.equal(fraseDeRecompensa(canje('Dime algo', 'hola'), voz({ ignorar: 'luna' }), recs), null);
 });
 
 // Escucha /api/eventos y devuelve los eventos recibidos.

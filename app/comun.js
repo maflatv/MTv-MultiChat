@@ -1,5 +1,5 @@
 // Código compartido por el dock y el overlay.
-/* global window, document, EventSource, fetch */
+/* global window, document, EventSource, SharedWorker, fetch */
 
 // Idioma de la interfaz (lo decide el servidor) y traducción de textos sueltos.
 let idioma = 'es';
@@ -17,17 +17,37 @@ function aplicarIdioma(nuevo) {
 // Conexión en tiempo real con el servidor. EventSource se reconecta solo si el servidor se reinicia.
 // lector: esta página puede leer en voz alta (el dock). El servidor elige una sola para que no se oiga dos veces.
 function conectar(manejadores, { lector = false } = {}) {
-  const es = new EventSource(lector ? '/api/eventos?lector=1' : '/api/eventos');
-  es.onmessage = e => {
-    const evento = JSON.parse(e.data);
+  const recibir = datos => {
+    const evento = JSON.parse(datos);
     // El idioma va primero, para que todo lo que se dibuje después salga ya traducido.
     if (evento.ev === 'inicio' && evento.idioma) aplicarIdioma(evento.idioma);
     if (evento.ev === 'idioma') { window.location.reload(); return; }
     manejadores[evento.ev]?.(evento);
   };
-  es.onerror = () => manejadores.caida?.();
-  es.onopen = () => manejadores.abierta?.();
-  return es;
+  const directa = () => {
+    const es = new EventSource(lector ? '/api/eventos?lector=1' : '/api/eventos');
+    es.onmessage = e => recibir(e.data);
+    es.onerror = () => manejadores.caida?.();
+    es.onopen = () => manejadores.abierta?.();
+  };
+  // El dock necesita su propia conexión (el servidor elige quién lee en voz alta). Las demás páginas comparten una.
+  if (lector || typeof SharedWorker === 'undefined') { directa(); return; }
+  let puerto = null;
+  let decidido = false;
+  const sinCompartir = () => { if (decidido) return; decidido = true; puerto?.close(); directa(); };
+  try {
+    const comun = new SharedWorker('/eventos.js');
+    comun.onerror = sinCompartir;
+    puerto = comun.port;
+    puerto.onmessage = ({ data }) => {
+      if (data.tipo === 'hola') { decidido = true; return; }
+      if (data.tipo === 'evento') recibir(data.datos);
+      else manejadores[data.tipo]?.();
+    };
+    window.addEventListener('pagehide', () => puerto.postMessage('adios'));
+    window.addEventListener('pageshow', e => { if (e.persisted) window.location.reload(); });
+    setTimeout(sinCompartir, 5000);
+  } catch { sinCompartir(); }
 }
 
 async function orden(accion, cuerpo = {}) {

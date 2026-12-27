@@ -59,9 +59,21 @@ test('servidor: prueba, destacar, ocultar y protección', async () => {
     // Peticiones con otro Host (DNS rebinding) se rechazan.
     const otroHost = await new Promise(ok => http.get({ host: '127.0.0.1', port: puerto, path: '/dock', headers: { host: 'malo.example' } }, r => ok(r.statusCode)));
     assert.equal(otroHost, 403);
+    // Solo los archivos locales de OBS pueden leer los eventos desde otro origen.
+    const cors = origin => new Promise(ok => { const r = http.get({ host: '127.0.0.1', port: puerto, path: '/api/eventos', headers: { host: 'localhost', origin } }, x => { ok(x.headers['access-control-allow-origin']); r.destroy(); }); r.on('error', () => {}); });
+    assert.equal(await cors('http://absolute'), 'http://absolute');
+    assert.equal(await cors('https://malo.example'), undefined);
+    assert.equal(await cors('null'), undefined);
     // No se puede salir de la carpeta app/.
     const fuera = await new Promise(ok => http.get({ host: '127.0.0.1', port: puerto, path: '/..%2fserver.js', headers: { host: 'localhost' } }, r => ok(r.statusCode)));
     assert.notEqual(fuera, 200);
+
+    // eventos.js pone al día a las páginas nuevas con el estado y el número del último evento.
+    const antes = await (await fetch(`http://localhost:${puerto}/api/estado`)).json();
+    assert.equal(antes.inicio.ev, 'inicio');
+    await post(puerto, 'prueba', { tipo: 'follow' });
+    const despues = await (await fetch(`http://localhost:${puerto}/api/estado`)).json();
+    assert.ok(despues.n > antes.n);
 
     // Los tokens de Kick nunca salen hacia las páginas, y una página no puede escribirlos.
     app.config.cambiar({ cuentas: { kick: { sesion: { access_token: 'SECRETO', refresh_token: 'R' }, usuario: 'yo' } } });
@@ -89,6 +101,16 @@ test('servidor: prueba, destacar, ocultar y protección', async () => {
     assert.equal(alertas.tipos.follow, false);
     assert.equal(alertas.tipos.raid, true);
     assert.equal(alertas.plantillas.follow, '¡{nombre}!');
+    assert.deepEqual(alertas.recompensas, []);
+    // Recompensas de puntos: la lista se guarda entera y la prueba lleva el nombre de la recompensa pedida.
+    await post(puerto, 'config', { alertas: { recompensas: [{ nombre: 'Agua', duracion: 8 }, { nombre: 'Otra' }] } });
+    await post(puerto, 'config', { alertas: { recompensas: [{ nombre: 'Agua', duracion: 8 }] } });
+    await post(puerto, 'prueba', { tipo: 'aviso', recompensa: 'Agua' });
+    await esperar(50);
+    assert.deepEqual(recibidos.filter(e => e.ev === 'alertas').at(-1).alertas.recompensas, [{ nombre: 'Agua', duracion: 8 }]);
+    const canje = recibidos.filter(e => e.ev === 'mensaje' && e.m.tipo === 'aviso').at(-1).m;
+    assert.equal(canje.recompensa, 'Agua');
+    assert.match(canje.titulo, /canjea «Agua»/);
 
     // Idioma: el inicio lo indica; al cambiarlo, se avisa a las páginas y los errores salen en ese idioma.
     assert.ok(['es', 'en'].includes(recibidos[0].idioma));

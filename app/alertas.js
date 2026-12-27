@@ -28,6 +28,13 @@
 
   }
 
+  // Dónde va el texto respecto a la imagen: lo general o lo propio de una recompensa.
+  function disposicion(propia) {
+    const c = document.body.classList;
+    for (const x of [...c]) if (x.startsWith('disp-')) c.remove(x);
+    c.add(`disp-${propia || op.disposicion || 'derecha'}`);
+  }
+
   function importeTexto(m) {
     const i = m.importe;
     if (!i) return '';
@@ -36,12 +43,19 @@
     return nombres[i.moneda] ? `${i.valor} ${nombres[i.moneda]}` : `${i.valor} ${i.moneda}`;
   }
 
+  // Alerta propia de la recompensa canjeada, si el usuario la configuró (sin distinguir mayúsculas ni espacios de más).
+  const normal = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  function recompensaDe(m) {
+    if (m.tipo !== 'aviso' || !normal(m.recompensa) || !Array.isArray(op.recompensas)) return null;
+    return op.recompensas.find(r => normal(r?.nombre) === normal(m.recompensa)) || null;
+  }
+
   // Plantilla propia del usuario o el título que da la plataforma.
-  function titulo(m) {
-    const plantilla = op.plantillas?.[m.tipo];
+  function titulo(m, rec) {
+    const plantilla = rec?.texto || op.plantillas?.[m.tipo];
     const nombre = m.autor.nombre || 'Alguien';
     if (plantilla) {
-      const vars = { nombre, cantidad: m.cantidad || '', importe: importeTexto(m), plataforma: MC.PLATAFORMAS[m.plataforma]?.nombre || '' };
+      const vars = { nombre, cantidad: m.cantidad || '', importe: importeTexto(m), plataforma: MC.PLATAFORMAS[m.plataforma]?.nombre || '', recompensa: m.recompensa || '' };
       return plantilla.replace(/\{(\w+)\}/g, (t, k) => (k in vars ? String(vars[k]) : t));
     }
     if (m.titulo && m.tipo !== 'donacion') return m.titulo;
@@ -49,7 +63,7 @@
     return m.titulo || nombre;
   }
 
-  const pasa = m => m.tipo !== 'mensaje' && MC.pasaPerfil(m, filtro) && op.tipos?.[m.tipo] && !(m.tipo === 'donacion' && m.importe?.usd != null && m.importe.usd < op.minimoUsd);
+  const pasa = m => m.tipo !== 'mensaje' && MC.pasaPerfil(m, filtro) && (op.tipos?.[m.tipo] || recompensaDe(m)) && !(m.tipo === 'donacion' && m.importe?.usd != null && m.importe.usd < op.minimoUsd);
 
   function encolar(m) {
     if (!op || !pasa(m)) return;
@@ -62,20 +76,31 @@
     escena.replaceChildren();
     if (!actual) return;
     const m = actual;
+    const rec = recompensaDe(m);
+    const duracion = Math.max(Number(rec?.duracion) || op.duracion, 2);
+    const volumen = rec?.volumen > 0 ? Math.min(rec.volumen, 1) : op.volumen;
+    disposicion(rec?.disposicion);
     const caja = MC.el('div', `alerta tipo-${m.tipo}`);
+    if (rec) {
+      caja.classList.add('recompensa');
+      caja.style.setProperty('--duracion', `${duracion}s`);
+      if (rec.tamImagen > 0) caja.style.setProperty('--tam-imagen', `${rec.tamImagen}em`);
+    }
     caja.dataset.plataforma = m.plataforma;
     const cab = MC.el('div', 'cabecera');
     cab.append(MC.iconoPlataforma(m.plataforma), MC.el('span', 'etiqueta', ETIQUETA[m.tipo] || m.tipo));
     caja.append(cab);
     const cuerpo = MC.el('div', 'cuerpo');
     // Imagen o animación propia (del tipo de alerta o general); si no hay, avatar o imagen del regalo.
-    const propio = op.porTipo?.[m.tipo]?.medio || op.medio;
+    const propio = rec?.medio || op.porTipo?.[m.tipo]?.medio || op.medio;
     const imagen = m.imagen || m.autor.avatar;
+    const video = /^\/medios\/[^/]+\.(mp4|webm)$/i.test(propio || '');
+    // El vídeo de una recompensa sin sonido elegido suena él mismo, y entonces no se añade el sonido general.
+    const suenaVideo = video && !!rec?.medio && !rec.sonido;
     if (/^\/medios\/[^/]+$/.test(propio || '')) {
-      const video = /\.(mp4|webm)$/i.test(propio);
       const v = MC.el(video ? 'video' : 'img', 'imagen propia');
       v.src = propio;
-      if (video) { v.autoplay = true; v.muted = !op.sonidoVideo; v.playsInline = true; v.volume = op.volumen; } else v.alt = '';
+      if (video) { v.autoplay = true; v.muted = !(rec?.medio ? suenaVideo : op.sonidoVideo); v.playsInline = true; v.volume = volumen; } else v.alt = '';
       cuerpo.append(v);
     } else if (/^https:\/\//.test(imagen || '')) {
       const img = MC.el('img', m.imagen ? 'imagen regalo' : 'imagen avatar');
@@ -86,7 +111,7 @@
       cuerpo.append(img);
     }
     const textos = MC.el('div', 'textos');
-    textos.append(MC.el('div', 'titulo', titulo(m)));
+    textos.append(MC.el('div', 'titulo', titulo(m, rec)));
     const imp = importeTexto(m);
     if (imp && m.tipo === 'donacion' && !(m.titulo || '').includes(imp)) textos.append(MC.el('div', 'importe', imp));
     if (op.mensaje && m.partes.length) {
@@ -97,12 +122,12 @@
     cuerpo.append(textos);
     caja.append(cuerpo);
     escena.append(caja);
-    sonar(op.porTipo?.[m.tipo]?.sonido || op.sonido, op.volumen);
+    if (!suenaVideo) sonar(rec?.sonido || op.porTipo?.[m.tipo]?.sonido || op.sonido, volumen);
     clearTimeout(siguiente.t);
     siguiente.t = setTimeout(() => {
       caja.classList.add('saliendo');
       setTimeout(siguiente, op.salida === 'ninguna' ? 0 : 600);
-    }, Math.max(op.duracion, 2) * 1000);
+    }, duracion * 1000);
   }
 
   // Sonidos sintetizados: no hacen falta archivos.

@@ -13,7 +13,7 @@
   const perfilPor = id => perfilesTodos().find(p => p.id === id) || null;
   // Lo que edita cada pestaña: la apariencia del perfil elegido (la voz es una sola para todos).
   // Secciones que no dependen de los perfiles.
-  const esGlobal = seccion => seccion === 'voz' || seccion === 'alertasTiktok';
+  const esGlobal = seccion => seccion === 'voz' || seccion === 'alertasTiktok' || seccion === 'primero';
   const datosDe = seccion => (esGlobal(seccion) ? config[seccion] : (perfilPor(perfilEd) || perfilPor('principal'))[seccion]);
   const guardarSeccion = seccion => (esGlobal(seccion) || perfilEd === 'principal'
     ? MC.orden('config', { [seccion]: config[seccion] })
@@ -566,6 +566,8 @@
         { k: 'porTipo.raid.medio', t: 'Raid: imagen', tipo: 'medio', vacio: true },
         { k: 'porTipo.aviso.sonido', t: 'Canje: sonido', tipo: 'sonido', vacio: true },
         { k: 'porTipo.aviso.medio', t: 'Canje: imagen', tipo: 'medio', vacio: true },
+        { titulo: 'Por recompensa de puntos', ayuda: 'Una alerta distinta para cada recompensa de Twitch o Kick. Sale aunque los canjes de puntos estén desactivados arriba. Un vídeo sin sonido elegido suena él mismo.' },
+        { k: 'recompensas', t: 'Recompensas', tipo: 'recompensas' },
         { titulo: 'Textos propios', ayuda: 'Vacío = texto de la plataforma. Puedes usar {nombre}, {cantidad}, {importe} y {plataforma}.' },
         { k: 'plantillas.follow', t: 'Follow', tipo: 'texto', ejemplo: '¡{nombre} se une a la familia!' },
         { k: 'plantillas.suscripcion', t: 'Suscripción', tipo: 'texto', ejemplo: '{nombre} lleva {cantidad} meses' },
@@ -613,6 +615,23 @@
           { k: `${tipo}s.grande`, t: 'Regalo grande', tipo },
           { k: `${tipo}s.superfan`, t: 'Super Fan', tipo },
         ]),
+      ],
+    },
+    // Tarjeta fija con el primero que canjea una recompensa.
+    primero: {
+      seccion: 'primero', ruta: '/primero', ayuda: 'En OBS: Fuente → Navegador → pega esta URL. Recomendado 344 × 88; más cuadrada, se pone en columna.',
+      controles: [
+        { titulo: 'El primero del directo', abierto: true, ayuda: 'Quien canjee antes que nadie la recompensa de Twitch se queda en pantalla todo el directo. Se vacía sola cuando el directo termina.' },
+        { k: 'recompensa', t: 'Nombre exacto de la recompensa', tipo: 'texto', ejemplo: '¡Primero!' },
+        { tipo: 'primero', t: 'Ahora en pantalla' },
+        { titulo: 'Aspecto', abierto: true },
+        { k: 'texto', t: 'Texto', tipo: 'texto' },
+        { k: 'medio', t: 'Imagen', tipo: 'medio' },
+        { k: 'acento', t: 'Color de acento', tipo: 'color' },
+        { k: 'colorFondo', t: 'Color del fondo', tipo: 'color' },
+        { k: 'fuente', t: 'Fuente', tipo: 'lista', op: FUENTES },
+        { k: 'fuenteAncho', t: 'Ancho de la fuente en OBS', tipo: 'numero', min: 100, max: 3840, u: 'px' },
+        { k: 'fuenteAlto', t: 'Alto de la fuente en OBS', tipo: 'numero', min: 60, max: 2160, u: 'px' },
       ],
     },
     // Lectura en voz alta: no es un overlay, así que no lleva URL ni vista previa.
@@ -866,6 +885,7 @@
       }
       // Controles que solo tienen sentido con cierta opción (p. ej. el color fijo de los nombres).
       if (c.si && !c.si(datos)) continue;
+      if (c.tipo === 'recompensas') { destino.append(controlRecompensas(leerRuta(datos, c.k), valor => cambiar(p.seccion, c.k, valor))); continue; }
       const fila = MC.el('label', `control c-${c.tipo}`);
       const nombre = MC.el('span', 'control-nombre', c.t);
       fila.append(nombre);
@@ -981,6 +1001,19 @@
       } else if (c.tipo === 'sonido' || c.tipo === 'medio') {
         fila.classList.add('c-archivo');
         fila.append(controlArchivo(c, v, poner));
+      } else if (c.tipo === 'primero') {
+        // Quién sale ahora, con botones para quitarlo o ver una tarjeta de prueba.
+        const caja = MC.el('span', 'rapidos-botones');
+        const quien = MC.el('b', 'nombre');
+        quien.id = 'primero-quien';
+        caja.append(quien);
+        for (const [texto, accion] of [['Quitar', 'primero-quitar'], ['Probar', 'primero-probar']]) {
+          const b = MC.el('button', null, texto);
+          b.type = 'button';
+          b.onclick = e => { e.preventDefault(); MC.orden(accion); };
+          caja.append(b);
+        }
+        fila.append(caja, MC.el('span', 'ayuda', 'Al quitarlo, el siguiente que canjee será el primero. La prueba dura 30 segundos.'));
       } else if (c.tipo === 'texto') {
         const t = MC.el('input');
         t.type = 'text';
@@ -1004,7 +1037,10 @@
       }
       destino.append(fila);
     }
+    pintarPrimero();
   }
+  let primeroActual = null;
+  function pintarPrimero() { const n = $('primero-quien'); if (n) n.textContent = primeroActual?.nombre || '—'; }
   // La vista previa se dibuja al tamaño de la fuente de OBS y se reduce para caber: así se ve igual que en OBS.
   function ajustarVista() {
     const datos = config && datosDe(PESTANAS[pestana].seccion);
@@ -1042,6 +1078,74 @@
     if (!r.ok) { alert(j.error || MC.t('No se pudo subir el archivo')); return null; }
     await cargarBiblioteca();
     return j.url;
+  }
+
+  // Lista de recompensas con alerta propia. Cada una guarda solo lo que cambia respecto a lo general.
+  const recAbiertas = new Set();
+  function controlRecompensas(guardadas, poner) {
+    const lista = (Array.isArray(guardadas) ? guardadas : []).map(r => ({ ...r }));
+    const caja = MC.el('div', 'recompensas');
+    const fila = (texto, control) => { const l = MC.el('label', 'control'); l.append(MC.el('span', 'control-nombre', texto), control); return l; };
+    lista.forEach((r, i) => {
+      const det = MC.el('details', 'recompensa');
+      det.open = recAbiertas.has(i);
+      det.ontoggle = () => { if (det.open) recAbiertas.add(i); else recAbiertas.delete(i); };
+      const nombre = MC.el('span', 'nombre', r.nombre || '…');
+      const cab = MC.el('summary');
+      const probar = MC.el('button', 'probar', 'Probar');
+      probar.type = 'button';
+      probar.title = 'Envía una alerta de prueba';
+      probar.onclick = e => { e.preventDefault(); if (r.nombre) MC.orden('prueba', { tipo: 'aviso', recompensa: r.nombre }); };
+      cab.append(nombre, probar);
+      det.append(cab);
+      const guardar = (k, v) => { r[k] = v; poner(lista); };
+      const texto = (k, ejemplo) => {
+        const t = MC.el('input');
+        t.type = 'text';
+        t.maxLength = 100;
+        t.value = r[k] || '';
+        t.placeholder = ejemplo;
+        t.oninput = () => { guardar(k, t.value); if (k === 'nombre') nombre.textContent = t.value || '…'; };
+        return t;
+      };
+      const numero = (k, max, paso, factor = 1) => {
+        const t = MC.el('input');
+        t.type = 'number';
+        Object.assign(t, { min: 0, max, step: paso, placeholder: MC.t('general') });
+        t.value = r[k] ? Math.round(r[k] * factor * 100) / 100 : '';
+        t.onchange = () => guardar(k, Math.min(Math.max(Number(t.value) || 0, 0), max) / factor);
+        return t;
+      };
+      const sitio = MC.el('select');
+      for (const [v, t] of [['', 'Usar la general'], ['derecha', 'A la derecha'], ['izquierda', 'A la izquierda'], ['debajo', 'Debajo'], ['encima', 'Encima'], ['superpuesto', 'Superpuesto']]) { const o = MC.el('option', null, t); o.value = v; sitio.append(o); }
+      sitio.value = r.disposicion || '';
+      sitio.onchange = () => guardar('disposicion', sitio.value);
+      const leer = MC.el('input');
+      leer.type = 'checkbox';
+      leer.checked = !!r.leer;
+      leer.onchange = () => guardar('leer', leer.checked);
+      const quitar = MC.el('button', null, 'Quitar');
+      quitar.type = 'button';
+      quitar.onclick = () => { lista.splice(i, 1); recAbiertas.clear(); poner(lista); dibujarEditor(); };
+      det.append(
+        fila('Nombre exacto de la recompensa', texto('nombre', 'Hidratarse')),
+        fila('Imagen o animación', controlArchivo({ tipo: 'medio', vacio: true }, r.medio, v => guardar('medio', v))),
+        fila('Sonido', controlArchivo({ tipo: 'sonido', vacio: true }, r.sonido, v => guardar('sonido', v))),
+        fila('Texto ({nombre}, {recompensa})', texto('texto', '{nombre} canjea {recompensa}')),
+        fila('Tiempo en pantalla (s)', numero('duracion', 60, 0.5)),
+        fila('Volumen (%)', numero('volumen', 100, 5, 100)),
+        fila('Tamaño de la imagen (×)', numero('tamImagen', 20, 0.5)),
+        fila('Texto respecto a la imagen', sitio),
+        fila('Leer en voz alta el texto del espectador', leer),
+        quitar,
+      );
+      caja.append(det);
+    });
+    const nueva = MC.el('button', null, 'Añadir recompensa');
+    nueva.type = 'button';
+    nueva.onclick = () => { recAbiertas.add(lista.length); lista.push({ nombre: '' }); poner(lista); dibujarEditor(); };
+    caja.append(nueva);
+    return caja;
   }
 
   let reproduciendo = null;
@@ -1255,14 +1359,14 @@
       const lista = voces();
       return lista.find(x => x.name === ajustes().voz) || lista.find(x => x.lang.toLowerCase().startsWith(MC.idioma)) || null;
     }
-    function hablar(texto, alTerminar) {
+    function hablar(texto, alTerminar, volumen) {
       const a = ajustes();
       const u = new SpeechSynthesisUtterance(texto);
       const vz = vozElegida();
       if (vz) { u.voice = vz; u.lang = vz.lang; } else u.lang = MC.idioma === 'en' ? 'en-US' : 'es-ES';
       u.rate = Number(a.velocidad) || 1;
       u.pitch = Number(a.tono) || 1;
-      u.volume = a.volumen ?? 0.8;
+      u.volume = volumen ?? a.volumen ?? 0.8;
       let hecho = false;
       const fin = () => { if (hecho) return; hecho = true; clearTimeout(vigia); alTerminar(); };
       u.onend = fin;
@@ -1282,13 +1386,13 @@
       if (actual || !cola.length) return mostrar();
       actual = cola.shift();
       mostrar();
-      hablar(actual.texto, () => { actual = null; siguiente(); });
+      hablar(actual.texto, () => { actual = null; siguiente(); }, actual.volumen);
     }
     return {
       voces,
       mostrar,
       encolar(e) {
-        if (!sintesis || !ajustes().activa) return;
+        if (!sintesis || !(ajustes().activa || e.siempre)) return;
         // Con mucho chat no se acumula retraso: los mensajes que sobran se descartan; los eventos nunca.
         if (e.tipo === 'mensaje' && cola.filter(x => x.tipo === 'mensaje').length >= (Number(ajustes().cola) || 8)) return;
         cola.push(e);
@@ -1330,6 +1434,7 @@
     caida() { $('servidor').textContent = 'Sin conexión con la app'; $('servidor').className = 'chip mal'; },
     inicio(e) {
       config = { ...(config || {}), overlay: e.overlay, alertas: e.alertas, alertasTiktok: e.alertasTiktok };
+      primeroActual = e.primero?.actual || null;
       conexiones = e.conexiones;
       escritorio = !!e.escritorio;
       if (e.pruebaAuto) mostrarAuto(e.pruebaAuto);
@@ -1351,6 +1456,7 @@
       lectura.mostrar();
     },
     destacar(e) { marcarDestacado(e.m); },
+    primero(e) { primeroActual = e.primero.actual; pintarPrimero(); },
     perfiles(e) {
       if (!config) return;
       ponerPerfiles(e.perfiles);

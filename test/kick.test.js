@@ -47,6 +47,7 @@ test('oficial: follow, subs, regalos, KICKs, canjes, baneos y directo', () => {
   assert.equal(kicks.texto, 'toma');
   const canje = i('channel.reward.redemption.updated', { id: 'R1', status: 'pending', user_input: 'di hola', reward: { title: 'Saludo' }, redeemer: { user_id: 9, username: 'Pepe' } }).mensaje;
   assert.equal(canje.titulo, 'Pepe canjea «Saludo»');
+  assert.equal(canje.recompensa, 'Saludo');
   assert.equal(i('channel.reward.redemption.updated', { id: 'R1', status: 'accepted', reward: {}, redeemer: {} }), null);
   assert.deepEqual(i('moderation.banned', { moderator: usuario(1, 'Mafla'), banned_user: usuario(66, 'Troll'), metadata: {} }), { borrar: { plataforma: 'kick', autorId: '66' } });
   assert.deepEqual(i('livestream.status.updated', { is_live: true, title: 'Isaac', started_at: 'x', ended_at: null }), { directo: { activo: true, titulo: 'Isaac' } });

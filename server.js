@@ -15,8 +15,9 @@ const moderacion = require('./lib/moderacion.js');
 const { mensajePrueba, pruebaTiktok, PruebaAuto } = require('./lib/prueba.js');
 const { Medios } = require('./lib/medios.js');
 const { Sesion } = require('./lib/sesion.js');
+const { Primero } = require('./lib/primero.js');
 const { RegalosTikTok } = require('./lib/regalos-tiktok.js');
-const { fraseParaLeer } = require('./lib/voz.js');
+const { fraseParaLeer, fraseDeRecompensa } = require('./lib/voz.js');
 const { VERSION } = require('./lib/runtime.js');
 const I18N = require('./app/i18n.js');
 
@@ -39,7 +40,8 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
   const clientes = new Set();
 
   const enviar = (res, evento) => res.write(`data: ${JSON.stringify(evento)}\n\n`);
-  const difundir = evento => { for (const c of clientes) enviar(c, evento); };
+  let numero = 0; // número del último evento enviado: con él, eventos.js descarta los que ya venían en el estado inicial
+  const difundir = evento => { numero++; for (const c of clientes) { c.write(`id: ${numero}\n`); enviar(c, evento); } };
   const estadoConexiones = () => Object.values(conectores).map(c => c.estado);
 
   bus.on('evento', difundir);
@@ -60,15 +62,26 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
   const muestreo = setInterval(() => { if (sesion.muestrear(estadoConexiones())) avisarSesion(); }, 10_000);
   muestreo.unref?.();
 
+  // Tarjeta «Primero» (/primero): quién canjeó antes que nadie en este directo.
+  const fotoPrimero = () => ({ config: config.datos.primero, actual: primero.actual() });
+  const difundirPrimero = () => difundir({ ev: 'primero', primero: fotoPrimero() });
+  const primero = new Primero({ archivo: path.join(datos, 'primero.json'), recompensa: () => config.datos.primero.recompensa, avisar: difundirPrimero });
+  bus.on('evento', e => { if (e.ev === 'mensaje') primero.registrar(e.m); });
+  bus.on('directo', d => primero.directo(d));
+
   // Lectura en voz alta: la hace una sola página (si no, se oiría dos veces). Se prefiere la ventana de la app
   // de escritorio; si no está, el dock abierto hace más tiempo (navegador o panel de OBS).
   const lectores = new Map(); // res → { escritorio, desde }
   const lector = () => [...lectores].sort(([, a], [, b]) => (b.escritorio - a.escritorio) || (a.desde - b.desde))[0]?.[0] || null;
+  const recompensasTodas = () => [config.datos.alertas, ...config.perfiles().map(p => p.alertas)].flatMap(a => a?.recompensas || []);
   bus.on('evento', e => {
     if (e.ev !== 'mensaje') return;
     const res = lector();
     if (!res) return;
-    const texto = fraseParaLeer(e.m, config.datos.voz, { idioma: idioma(), overlay: config.datos.overlay });
+    const op = { idioma: idioma(), overlay: config.datos.overlay };
+    const propia = fraseDeRecompensa(e.m, config.datos.voz, recompensasTodas(), op);
+    if (propia) return enviar(res, { ev: 'decir', id: e.m.id, tipo: e.m.tipo, ...propia, siempre: true });
+    const texto = fraseParaLeer(e.m, config.datos.voz, op);
     if (texto) enviar(res, { ev: 'decir', id: e.m.id, tipo: e.m.tipo, texto });
   });
   const pruebaAuto = new PruebaAuto(tipo => bus.mensaje(mensajePrueba(tipo, idioma())));
@@ -152,6 +165,7 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
       if (cuerpo.overlay) difundir({ ev: 'overlay', overlay: config.datos.overlay });
       if (cuerpo.alertas) difundir({ ev: 'alertas', alertas: config.datos.alertas });
       if (cuerpo.alertasTiktok) difundir({ ev: 'alertasTiktok', alertasTiktok: config.datos.alertasTiktok });
+      if (cuerpo.primero) difundirPrimero();
       if (cuerpo.overlay || cuerpo.alertas || cuerpo.filtro) difundirPerfiles();
       if (cuerpo.voz) difundir({ ev: 'voz', voz: config.datos.voz });
       if (cuerpo.dock) extras.ajustarVentana?.(config.datos.dock);
@@ -159,6 +173,8 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
       if ('idioma' in cuerpo) difundir({ ev: 'idioma', idioma: idioma() });
       return config.publica();
     },
+    async 'primero-quitar'() { primero.quitar(); return fotoPrimero(); },
+    async 'primero-probar'() { primero.probar('LunaPixel'); return fotoPrimero(); },
     // Perfiles de chat: cada overlay y cada fuente de alertas elige el suyo con ?perfil=<id>.
     async perfil({ id, nombre, overlay, alertas, filtro }) {
       config.cambiarPerfil(String(id || ''), { nombre, overlay, alertas, filtro });
@@ -281,11 +297,11 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     },
     async destacar({ id }) { bus.destacar(id || null); return { ok: true }; },
     async ocultar({ id }) { bus.borrar({ ids: [id] }); return { ok: true }; },
-    async prueba({ tipo }) {
+    async prueba({ tipo, recompensa }) {
       const t = pruebaTiktok(String(tipo || ''), idioma(), nombrarRegalo);
       if (t?.social) { bus.social(t.social); return { ok: true }; }
       if (t) { bus.mensaje(t.mensaje); return { ok: true }; }
-      bus.mensaje(mensajePrueba(tipo, idioma()));
+      bus.mensaje(mensajePrueba(tipo, idioma(), String(recompensa || '').slice(0, 100), recompensasTodas().some(r => r?.leer && r.nombre === recompensa)));
       return { ok: true };
     },
     // Envío automático: mensajes cada X s y eventos cada Y s (0 = sin eventos). No se guarda: es solo para probar.
@@ -343,6 +359,8 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     return pagina(res, 200, `Sesión iniciada${yo.name ? ` como ${yo.name}` : ''}`, 'Ya puedes cerrar esta pestaña y volver a MTv MultiChat.');
   }
 
+  const estadoInicial = () => ({ ev: 'inicio', ...bus.estado(), overlay: config.datos.overlay, alertas: config.datos.alertas, alertasTiktok: config.datos.alertasTiktok, primero: fotoPrimero(), perfiles: config.perfiles(), voz: config.datos.voz, conexiones: estadoConexiones(), sesion: fotoSesion(), escritorio: !!extras.ajustarVentana, pruebaAuto: pruebaAuto.estado, idioma: idioma(), idiomaElegido: config.datos.idioma });
+
   const servidor = http.createServer(async (req, res) => {
     // Protección contra webs que intenten hablar con el servidor desde el navegador (DNS rebinding):
     // solo se aceptan peticiones dirigidas a localhost.
@@ -351,15 +369,19 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     const url = new URL(req.url, 'http://localhost');
 
     if (url.pathname === '/api/eventos') {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      // Los archivos locales de OBS se cargan con el origen «http://absolute», que ninguna web puede tener:
+      // así un overlay propio (p. ej. el slider de redes) recibe los eventos sin abrir el chat a otras páginas.
+      const deObs = req.headers.origin === 'http://absolute' ? { 'Access-Control-Allow-Origin': 'http://absolute' } : {};
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', ...deObs });
       res.write('retry: 2000\n\n');
-      enviar(res, { ev: 'inicio', ...bus.estado(), overlay: config.datos.overlay, alertas: config.datos.alertas, alertasTiktok: config.datos.alertasTiktok, perfiles: config.perfiles(), voz: config.datos.voz, conexiones: estadoConexiones(), sesion: fotoSesion(), escritorio: !!extras.ajustarVentana, pruebaAuto: pruebaAuto.estado, idioma: idioma(), idiomaElegido: config.datos.idioma });
+      enviar(res, estadoInicial());
       clientes.add(res);
       if (url.searchParams.get('lector') === '1') lectores.set(res, { escritorio: /Electron\//.test(req.headers['user-agent'] || '') ? 1 : 0, desde: Date.now() });
       const latido = setInterval(() => res.write(': latido\n\n'), 20_000);
       req.on('close', () => { clearInterval(latido); clientes.delete(res); lectores.delete(res); });
       return;
     }
+    if (url.pathname === '/api/estado' && req.method === 'GET') return json(res, 200, { n: numero, inicio: estadoInicial() });
     if (url.pathname === '/api/config' && req.method === 'GET') return json(res, 200, config.publica());
     if (url.pathname === '/api/medios' && req.method === 'GET') return json(res, 200, medios.lista());
     if (url.pathname === '/api/info') return json(res, 200, info());
@@ -400,7 +422,7 @@ function crearServidor({ datos = path.join(__dirname, 'userdata'), extras = {} }
     }
 
     // Archivos de la interfaz. /overlay y /dock sin extensión, para que la URL de OBS sea corta.
-    const nombre = { '/': '/dock.html', '/dock': '/dock.html', '/overlay': '/overlay.html', '/alertas': '/alertas.html', '/espectadores': '/espectadores.html', '/panel': '/panel.html', '/alertas-tiktok': '/alertas-tiktok.html' }[url.pathname] || url.pathname;
+    const nombre = { '/': '/dock.html', '/dock': '/dock.html', '/overlay': '/overlay.html', '/alertas': '/alertas.html', '/espectadores': '/espectadores.html', '/panel': '/panel.html', '/alertas-tiktok': '/alertas-tiktok.html', '/primero': '/primero.html' }[url.pathname] || url.pathname;
     const archivo = path.normalize(path.join(APP, nombre));
     if (!archivo.startsWith(APP + path.sep)) { res.writeHead(403); return res.end(); }
     fs.readFile(archivo, (err, buf) => {

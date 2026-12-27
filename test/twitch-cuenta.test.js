@@ -104,6 +104,8 @@ test('EventSub: follow y canje de puntos', () => {
   assert.deepEqual([f.tipo, f.titulo, f.autor.id, f.id], ['follow', 'Nuevo te sigue', '7', 'twitch:follow:M1']);
   const c = cuenta.interpretarEventSub('channel.channel_points_custom_reward_redemption.add', { id: 'R1', user_id: '8', user_name: 'Pepe', user_input: 'hola', reward: { title: 'Hidratarse', cost: 500 }, broadcaster_user_login: 'mafla', redeemed_at: '2026-11-11T20:00:00Z' }, 'M2');
   assert.deepEqual([c.tipo, c.titulo, c.texto], ['aviso', 'Pepe canjea «Hidratarse» (500 puntos)', 'hola']);
+  assert.equal(c.recompensa, 'Hidratarse');
+  assert.equal(f.recompensa, '');
   assert.equal(cuenta.interpretarEventSub('channel.ban', {}, 'M3'), null);
 });
 
